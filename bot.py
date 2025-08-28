@@ -5,6 +5,8 @@ import requests
 from instagrapi import Client
 from dotenv import load_dotenv
 import praw
+from PIL import Image, ImageOps
+from io import BytesIO
 
 load_dotenv()
 
@@ -76,7 +78,7 @@ def download_image(url, filename="temp.jpg"):
         result.paste(img, (0, (new_h - h) // 2))
     else:
         result = img  # Already good
-        
+
     result.save(filename, "JPEG", quality=95)
     return filename
 
