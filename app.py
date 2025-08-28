@@ -5,6 +5,9 @@ import os
 
 app = Flask(__name__)
 
+# File to track posted Reddit post IDs
+POSTED_FILE = "posted.txt"
+
 CONFIG_FILE = 'config.json'
 
 # Load config from file
@@ -18,6 +21,16 @@ def load_config():
 def save_config(cfg):
     with open(CONFIG_FILE, 'w') as f:
         json.dump(cfg, f, indent=4)
+
+def load_posted_ids():
+    if not os.path.exists(POSTED_FILE):
+        return []
+    with open(POSTED_FILE) as f:
+        return [line.strip() for line in f if line.strip()]
+
+def save_posted_ids(ids):
+    with open(POSTED_FILE, "w") as f:
+        f.write("\n".join(ids))
 
 @app.route('/start', methods=['POST'])
 def start_bot():
@@ -51,6 +64,16 @@ def status():
 @app.route('/logs')
 def logs():
     return jsonify(bot_scheduler.get_logs())
+
+@app.route('/posted-ids', methods=['GET'])
+def get_posted_ids():
+    return jsonify(load_posted_ids())
+
+@app.route('/posted-ids', methods=['POST'])
+def update_posted_ids():
+    ids = request.json.get("ids", [])
+    save_posted_ids(ids)
+    return jsonify({"status": "updated", "count": len(ids)})
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)

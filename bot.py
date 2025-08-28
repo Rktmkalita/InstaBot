@@ -55,8 +55,29 @@ def get_new_reddit_post(subreddit="animemes", limit=10):
 
 def download_image(url, filename="temp.jpg"):
     response = requests.get(url)
-    with open(filename, "wb") as f:
-        f.write(response.content)
+    img = Image.open(BytesIO(response.content)).convert("RGB")
+
+    # Instagram allowed aspect ratios
+    min_ratio = 1.0 / 1.91  # landscape (width:height)
+    max_ratio = 5.0 / 4.0   # portrait (width:height)
+
+    w, h = img.size
+    ratio = w / h
+
+    if ratio < min_ratio:  
+        # Too tall → pad sides
+        new_w = int(h * min_ratio)
+        result = Image.new("RGB", (new_w, h), (255, 255, 255))
+        result.paste(img, ((new_w - w) // 2, 0))
+    elif ratio > max_ratio:  
+        # Too wide → pad top/bottom
+        new_h = int(w / max_ratio)
+        result = Image.new("RGB", (w, new_h), (255, 255, 255))
+        result.paste(img, (0, (new_h - h) // 2))
+    else:
+        result = img  # Already good
+        
+    result.save(filename, "JPEG", quality=95)
     return filename
 
 def upload_to_instagram(image_path, caption):
