@@ -22,6 +22,9 @@ REDDIT_USER_AGENT = os.getenv("REDDIT_USER_AGENT")
 # File to track posted Reddit post IDs
 POSTED_FILE = "posted.txt"
 
+# File to store Instagram session
+SESSION_FILE = "ig_session.json"
+
 # Load posted Reddit IDs
 def load_posted_ids():
     if not os.path.exists(POSTED_FILE):
@@ -84,8 +87,23 @@ def download_image(url, filename="/tmp/temp.jpg"):
 
 def upload_to_instagram(image_path, caption):
     cl = Client()
+
+    # Load existing session if available
+    if os.path.exists(SESSION_FILE):
+        try:
+            cl.load_settings(SESSION_FILE)
+        except Exception:
+            # Corrupt or incompatible session
+            os.remove(SESSION_FILE)
+
+    # Login (instagrapi will reuse session cookies if valid)
     cl.login(INSTA_USERNAME, INSTA_PASSWORD)
+
+    # Upload photo
     cl.photo_upload(image_path, caption)
+
+    # Save session for future runs
+    cl.dump_settings(SESSION_FILE)
 
 def run_bot(config: dict):
     category = config.get("category")

@@ -29,7 +29,7 @@ class BotScheduler:
                 "max_posts": 10,
                 "timezone": "Asia/Kolkata",
                 "sleep_hours": ["01:00", "09:00"],
-                "upload_interval": [30, 120]
+                "upload_interval": [240, 360]
             }
 
     def reload_config(self, new_config):
