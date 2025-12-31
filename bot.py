@@ -55,7 +55,7 @@ def get_new_reddit_post(subreddit="animemes", limit=10):
             return submission.id, caption, submission.url
     return None, None, None
 
-def download_image(url, filename="temp.jpg"):
+def download_image(url, filename="/temp/temp.jpg"):
     response = requests.get(url)
     img = Image.open(BytesIO(response.content)).convert("RGB")
 
