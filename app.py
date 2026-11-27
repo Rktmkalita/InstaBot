@@ -44,8 +44,12 @@ def stop_bot():
 
 @app.route('/run-now', methods=['POST'])
 def run_now():
-    bot_scheduler.run_now()
-    return jsonify({"status": "run triggered"})
+    status = bot_scheduler.run_now()
+    if status == "failed":
+        return jsonify({"status": status, "message": "See /logs for details"}), 500
+    if status == "already running":
+        return jsonify({"status": status}), 409
+    return jsonify({"status": status})
 
 @app.route('/config', methods=['GET', 'POST'])
 def config():

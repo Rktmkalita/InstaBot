@@ -1,7 +1,7 @@
 Flask
 APScheduler
 pytz
-instagrapi
+instagrapi>=3.2.19
 instaloader
 praw
 pillow

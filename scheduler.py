@@ -4,6 +4,8 @@ import pytz
 import random
 import datetime
 import json
+import logging
+from threading import Lock
 from bot import run_bot
 
 
@@ -12,6 +14,7 @@ class BotScheduler:
         self.scheduler = BackgroundScheduler()
         self.job = None
         self.logs = []
+        self.task_lock = Lock()
         self.load_config()
 
     def log(self, message):
@@ -52,7 +55,27 @@ class BotScheduler:
             self.log("Scheduler stopped")
 
     def run_now(self):
-        self.run_task()
+        return self.run_bot_task()
+
+    def run_bot_task(self):
+        if not self.task_lock.acquire(blocking=False):
+            self.log("Skipped run because a bot task is already running")
+            return "already running"
+
+        try:
+            self.log("Running bot task")
+            post_id = run_bot(self.config)
+            if post_id is None:
+                self.log("No new Reddit posts to upload")
+                return "no new posts"
+            self.log(f"Posted Reddit submission {post_id} to Instagram")
+            return "posted"
+        except Exception as exc:
+            self.log(f"Error during bot task: {type(exc).__name__}: {exc}")
+            logging.getLogger(__name__).exception("Error during bot task")
+            return "failed"
+        finally:
+            self.task_lock.release()
 
     def run_task(self):
         tz = pytz.timezone(self.config.get("timezone", "Asia/Kolkata"))
@@ -66,11 +89,7 @@ class BotScheduler:
             in_sleep = now >= sleep_start or now <= sleep_end
 
         if not in_sleep:
-            try:
-                self.log("Running bot task")
-                run_bot(self.config)
-            except Exception as e:
-                self.log(f"Error during bot task: {e}")
+            self.run_bot_task()
         else:
             self.log("Skipped run due to sleep window")
 

@@ -1,12 +1,16 @@
 # bot.py
 
 import os
+import json
+import base64
 import requests
 from instagrapi import Client
 from dotenv import load_dotenv
 import praw
 from PIL import Image, ImageOps
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 load_dotenv()
 
@@ -23,7 +27,20 @@ REDDIT_USER_AGENT = os.getenv("REDDIT_USER_AGENT")
 POSTED_FILE = "posted.txt"
 
 # File to store Instagram session
-SESSION_FILE = "ig_session.json"
+SESSION_FILE = os.getenv("IG_SESSION_FILE", "ig_session.json")
+
+def find_session_file():
+    candidates = [
+        os.getenv("IG_SESSION_FILE"),
+        "/etc/secrets/ig_session.json",
+        "/etc/secrets/session.json",
+        "ig_session.json",
+        os.path.join(os.path.dirname(__file__), "ig_session.json"),
+    ]
+    for path in candidates:
+        if path and os.path.exists(path):
+            return path
+    return None
 
 # Load posted Reddit IDs
 def load_posted_ids():
@@ -58,8 +75,9 @@ def get_new_reddit_post(subreddit="animemes", limit=10):
             return submission.id, caption, submission.url
     return None, None, None
 
-def download_image(url, filename="/tmp/temp.jpg"):
-    response = requests.get(url)
+def download_image(url, filename):
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
     img = Image.open(BytesIO(response.content)).convert("RGB")
 
     # Instagram allowed aspect ratios
@@ -88,33 +106,98 @@ def download_image(url, filename="/tmp/temp.jpg"):
 def upload_to_instagram(image_path, caption):
     cl = Client()
 
-    # Load existing session if available
-    if os.path.exists(SESSION_FILE):
+    # Optional proxy support for cloud hosting
+    proxy = os.getenv("IG_PROXY")
+    if proxy:
+        cl.set_proxy(proxy)
+
+    session_loaded = False
+    session_b64 = os.getenv("IG_SESSION_B64")
+    session_data = os.getenv("IG_SESSION_DATA")
+
+    session_file = find_session_file()
+
+    if session_b64:
         try:
-            cl.load_settings(SESSION_FILE)
-        except Exception:
-            # Corrupt or incompatible session
-            os.remove(SESSION_FILE)
+            raw_json = base64.b64decode(session_b64.strip()).decode("utf-8")
+            cl.set_settings(json.loads(raw_json))
+            session_loaded = True
+            print("Loaded Instagram session from IG_SESSION_B64.")
+        except Exception as e:
+            print(f"Warning: Failed to load IG_SESSION_B64: {e}")
+    elif session_data:
+        try:
+            cl.set_settings(json.loads(session_data.strip()))
+            session_loaded = True
+            print("Loaded Instagram session from IG_SESSION_DATA.")
+        except Exception as e:
+            print(f"Warning: Failed to load IG_SESSION_DATA: {e}")
+    elif session_file:
+        try:
+            cl.load_settings(session_file)
+            session_loaded = True
+            print(f"Loaded Instagram session from file: {session_file}.")
+        except Exception as e:
+            print(f"Warning: Failed to load session file {session_file}: {e}")
+            if not session_file.startswith("/etc/secrets"):
+                try:
+                    os.remove(session_file)
+                except OSError:
+                    pass
 
-    # Login (instagrapi will reuse session cookies if valid)
-    cl.login(INSTA_USERNAME, INSTA_PASSWORD)
+    is_logged_in = False
+    if session_loaded and cl.user_id:
+        try:
+            cl.account_info()
+            is_logged_in = True
+            print("Reused active Instagram session successfully.")
+        except Exception as e:
+            print(f"Session verification failed: {e}. Attempting login...")
 
-    # Upload photo
+    if not is_logged_in:
+        if not INSTA_USERNAME or not INSTA_PASSWORD:
+            raise ValueError(
+                "Instagram session is not provided/expired, and INSTA_USERNAME/INSTA_PASSWORD are not set."
+            )
+
+        try:
+            if not cl.login(INSTA_USERNAME, INSTA_PASSWORD) or not cl.user_id:
+                raise RuntimeError("Instagram login did not return an authenticated user ID")
+        except Exception as exc:
+            err_msg = str(exc)
+            if "int() argument must be a string" in err_msg or "password encryption key" in err_msg:
+                raise RuntimeError(
+                    "Instagram blocked password login from Render's cloud IP (missing encryption key). "
+                    "To fix this, export your local session (ig_session.json) as IG_SESSION_B64 "
+                    "in Render Environment Variables."
+                ) from exc
+            raise
+
+    # Persist updated session to writable path if available
+    dump_target = "/tmp/ig_session.json" if (session_file and session_file.startswith("/etc/secrets")) else (session_file or "ig_session.json")
+    try:
+        cl.dump_settings(dump_target)
+    except Exception:
+        pass
+
     cl.photo_upload(image_path, caption)
 
-    # Save session for future runs
-    cl.dump_settings(SESSION_FILE)
-
 def run_bot(config: dict):
-    category = config.get("category")
-    max_posts = config.get("max_posts", 5)
+    category = config.get("category") or "animememes"
+    max_posts = config.get("max_posts")
+    if max_posts is None:
+        max_posts = 5
+    if type(max_posts) is not int or max_posts < 1:
+        raise ValueError("max_posts must be a positive integer")
     post_id, caption, url = get_new_reddit_post(category, max_posts)
     if post_id:
         print("Selected:", caption)
-        image_path = download_image(url)
-        upload_to_instagram(image_path, caption)
-        save_posted_id(post_id)
+        with TemporaryDirectory() as directory:
+            image_path = download_image(url, Path(directory) / "temp.jpg")
+            upload_to_instagram(image_path, caption)
+            save_posted_id(post_id)
         print("Successfully posted to Instagram.")
+        return post_id
     else:
         print("No new Reddit posts to upload.")
 

@@ -16,12 +16,29 @@ It runs as a Flask API with a built-in scheduler so you can start, stop, and con
 
 ---
 
-The creds need to be added to .env file
+The creds need to be added to .env file (or Environment Variables on Render):
   * INSTA_USERNAME=
   * INSTA_PASSWORD=
   * REDDIT_CLIENT_ID=
   * REDDIT_CLIENT_SECRET=
   * REDDIT_USER_AGENT=
+  * IG_SESSION_B64= (Recommended for cloud hosting like Render to avoid IP block)
+
+### 🔑 Instagram Authentication on Cloud (Render / Heroku / AWS)
+Instagram blocks password logins from datacenter/cloud IPs (`int() argument must be a string, a bytes-like object or a real number, not 'NoneType'` / missing encryption keys).
+
+To authenticate safely on Render:
+1. Log in once locally:
+   ```bash
+   python ig_login_once.py
+   ```
+2. Export your session as a Base64 string:
+   ```bash
+   python export_session_b64.py
+   ```
+3. Copy the output and set it as an Environment Variable in the Render Dashboard:
+   - Key: `IG_SESSION_B64`
+   - Value: `<your-base64-string>`
 
 ---
 
@@ -44,6 +61,9 @@ Stops the background scheduler.
 ### **3. Run Bot Immediately**
 `POST /run-now`  
 Runs the bot instantly, ignoring the regular schedule and sleep hours.
+Returns HTTP 200 with `posted` or `no new posts`, HTTP 409 if a task
+is already running, and HTTP 500 if the task fails. See `GET /logs`
+for the error and the server output for its traceback.
 
 ---
 

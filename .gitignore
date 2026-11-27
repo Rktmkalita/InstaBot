@@ -1,4 +1,7 @@
 .env
+*.env
+InstaBot.env
+ig_session.json
 __pycache__/
 *.pyc
 *.log
